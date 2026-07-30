@@ -1,0 +1,77 @@
+name: Release
+
+on:
+  push:
+    tags: ["v*"]
+  workflow_dispatch:
+    inputs:
+      tag:
+        description: "Tag to release (e.g. v0.1.0)"
+        required: true
+
+permissions:
+  contents: write
+
+jobs:
+  release:
+    name: Build and publish
+    runs-on: macos-26
+
+    steps:
+      - uses: actions/checkout@v4
+
+      - name: Resolve version
+        id: version
+        run: echo "tag=${{ github.event.inputs.tag || github.ref_name }}" >> "$GITHUB_OUTPUT"
+
+      - name: Test
+        run: make test
+
+      - name: Build and package
+        run: make dist
+
+      - name: Rename artifact
+        run: mv dist/Soundbender.zip "dist/Soundbender-${{ steps.version.outputs.tag }}.zip"
+
+      - name: Publish release
+        env:
+          GH_TOKEN: ${{ github.token }}
+          TAG: ${{ steps.version.outputs.tag }}
+        run: |
+          # Ad-hoc signed, so it must be said plainly in the notes rather than leaving people to
+          # discover Gatekeeper blocking it.
+          cat > notes.md <<'EOF'
+          Menu-bar app for routing macOS audio: pick the system Output, Input and Sound Effects
+          devices, and send an individual application's audio to a different output device.
+
+          Requires **macOS 26**.
+
+          ### Before you run it
+
+          This build is **ad-hoc signed, not notarized** — releases are built on a GitHub runner
+          with no Developer ID. macOS will refuse to open it on first launch. Right-click the app
+          and choose **Open**, or clear the quarantine flag:
+
+          ```
+          xattr -dr com.apple.quarantine /Applications/Soundbender.app
+          ```
+
+          Building from source with your own signing identity avoids this, and keeps the
+          audio-capture permission stable across rebuilds.
+
+          ### Permission
+
+          Redirecting application audio needs the audio-capture grant, which macOS lists under
+          **System Settings → Privacy & Security → Screen & System Audio Recording** — not under
+          Microphone. The app asks on first launch.
+
+          ### Known limitation
+
+          While SoundSource, Loopback, Audio Hijack or Background Music is *running*, a tap's
+          mute is silently ignored and redirected audio plays from both devices. Quit the other
+          app and redirects work correctly. The app warns when it detects one.
+          EOF
+          gh release create "$TAG" \
+            --title "Soundbender $TAG" \
+            --notes-file notes.md \
+            "dist/Soundbender-$TAG.zip"

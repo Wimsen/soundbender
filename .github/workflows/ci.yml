@@ -1,0 +1,59 @@
+name: CI
+
+on:
+  push:
+    branches: [main]
+  pull_request:
+    branches: [main]
+  workflow_dispatch:
+
+concurrency:
+  group: ci-${{ github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  build:
+    name: Build and test
+    # Pinned rather than macos-latest: the app needs the macOS 26 SDK for
+    # CATapDescription.bundleIDs, and `latest` will eventually move to a newer Xcode that we
+    # would rather adopt deliberately than have swapped underneath us.
+    runs-on: macos-26
+
+    steps:
+      - uses: actions/checkout@v4
+
+      - name: Show toolchain
+        run: |
+          xcodebuild -version
+          TOOLCHAINS=default xcrun swift --version
+          xcrun --sdk macosx --show-sdk-version
+
+      - name: Test
+        run: make test
+
+      - name: Build and sign
+        # No Developer ID on a runner, so the Makefile falls back to ad-hoc signing. The bundle
+        # is verified below, which still catches a broken bundle layout or bad entitlements.
+        run: make sign
+
+      - name: Verify bundle
+        run: |
+          codesign --verify --strict --verbose=2 build/Soundbender.app
+          /usr/libexec/PlistBuddy -c "Print :CFBundleIdentifier" build/Soundbender.app/Contents/Info.plist
+          /usr/libexec/PlistBuddy -c "Print :NSAudioCaptureUsageDescription" build/Soundbender.app/Contents/Info.plist
+          test -x build/Soundbender.app/Contents/MacOS/Soundbender
+
+      - name: Smoke-test the binary
+        # Runs the diagnostic path, which exercises CoreAudio enumeration for real. A runner has
+        # no audio hardware and no audio-capture grant, so this asserts only that the app starts,
+        # talks to CoreAudio and exits cleanly — it cannot verify a redirect.
+        run: ./build/Soundbender.app/Contents/MacOS/Soundbender --probe
+
+      - name: Package
+        run: make dist
+
+      - uses: actions/upload-artifact@v4
+        with:
+          name: Soundbender-app
+          path: dist/Soundbender.zip
+          if-no-files-found: error

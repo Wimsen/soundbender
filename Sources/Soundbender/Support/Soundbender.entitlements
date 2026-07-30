@@ -1,0 +1,18 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<!DOCTYPE plist PUBLIC "-//Apple//DTD PLIST 1.0//EN" "http://www.apple.com/DTDs/PropertyList-1.0.dtd">
+<plist version="1.0">
+<dict>
+	<!-- Not sandboxed. Note process taps themselves do NOT require this: the system sandbox
+	     profile applies (coreaudio-services) unconditionally, so a sandboxed build can capture.
+	     We stay unsandboxed for the rest of what the app does — writing the system default
+	     output/input/sound-effects devices, and enumerating other applications to name and
+	     icon the rows. Shipping SoundSource 6.1 is likewise unsandboxed. -->
+	<key>com.apple.security.app-sandbox</key>
+	<false/>
+	<!-- Only needed by the diagnostic MicMonitor, which uses the microphone to verify that a
+	     tap's mute actually silences the source. Remove with the diagnostics; taps never touch
+	     the microphone service. -->
+	<key>com.apple.security.device.audio-input</key>
+	<true/>
+</dict>
+</plist>
