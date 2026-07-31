@@ -1,7 +1,8 @@
 # Spike findings — CoreAudio process taps on macOS 26.5
 
-Empirical results from the Spike 1–3 driver in `Sources/Soundbender/main.swift`. Everything
-here was measured on this machine (macOS 26.5.2, Xcode 26.6, Swift 6.3.3), not inferred.
+Empirical results from the spike driver that established this design, since retired into
+`Sources/Soundbender/Diagnostics/Probe.swift` (`make probe`). Everything here was measured on a
+real machine (macOS 26.5.2, Xcode 26.6, Swift 6.3.3), not inferred.
 Verification is numeric: the IOProc reports frame counts and peak sample values, and a
 microphone monitor (`Diagnostics/MicMonitor.swift`) measures what the speakers are really
 doing, because there is no API to observe a device's output.
@@ -97,12 +98,12 @@ SoundSource interposes its own `ARK` HAL driver (`arkaudiod` appears as an audio
 whenever a real app plays), and `setDescription(.muted)` on a live tap returned `'!hog'`
 `kAudioDevicePermissionsError`, which is the exclusive-access error.
 
-Two product consequences:
-1. Soundbender should **detect other audio-routing software** (SoundSource, Loopback,
-   Background Music, and similar HAL plug-ins in `/Library/Audio/Plug-Ins/HAL`) and warn,
-   because redirects will half-work: audio is duplicated instead of moved, with no error.
-2. Silent partial failure needs a runtime check — compare tap peak level against whether the
-   source is still audible — rather than trusting return codes.
+Two product consequences, both now implemented:
+1. The app warns when a conflicting router is **running** (`TapPermission.conflictingRunningApps`).
+   Checking for an *installed* driver would be a false alarm: mute worked with SoundSource's ARK
+   driver still installed, once SoundSource itself was quit.
+2. Silent partial failure needs a runtime check rather than a return code. `RouteEngine` flags a
+   route that has pulled a second of audio in which every sample was zero.
 
 ### Measurement note
 
@@ -114,11 +115,15 @@ Several earlier "no mute" conclusions were measurement artefacts.
 
 ## macOS 26 additions
 
-`CATapDescription.bundleIDs` and `isProcessRestoreEnabled` exist and are settable
-(`Sources/.../main.swift --by-bundle-id`). Whether they actually capture an app's audio —
-including audio from helper processes such as `com.apple.WebKit.GPU` or
-`com.spotify.client.helper`, which appear as separate audio process objects — is not yet
-verified.
+`CATapDescription.bundleIDs` and `isProcessRestoreEnabled` both work. A tap specifying only
+`bundleIDs: ["com.apple.QuickTimePlayerX"]` captured that app's audio at `peak = 0.9098`, so no
+`AudioObjectID` tracking is needed and a redirect can be configured for an app that is not
+running yet.
+
+The app therefore uses the `bundleIDs` form exclusively. Helper-process grouping is still needed
+for the *list* — Chrome, Spotify and Safari emit audio from helpers with their own bundle IDs
+(`com.spotify.client.helper`, `com.apple.WebKit.GPU`), which would otherwise appear as separate
+entries instead of under the owning app.
 
 ## Trap: `delegates` on a shared audio object
 
