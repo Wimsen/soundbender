@@ -17,6 +17,7 @@ enum Probe {
         var seconds = 6.0
         var measureMute = false
         var listenSeconds = 0.0
+        var watchDevices = false
 
         var remaining = Array(arguments.dropFirst())
         while let argument = remaining.first {
@@ -32,6 +33,7 @@ enum Probe {
             case "--seconds": seconds = value().flatMap(Double.init) ?? seconds
             case "--measure-mute": measureMute = true
             case "--listen": listenSeconds = value().flatMap(Double.init) ?? 4
+            case "--watch-devices": watchDevices = true
             default: break  // --probe itself, and anything else
             }
         }
@@ -53,6 +55,49 @@ enum Probe {
                 format: "tone @660Hz: %.1f dBFS   broadband: %.1f dBFS",
                 reading.narrowband, reading.broadband))
             exit(0)
+        }
+
+        // Hot-plug test. Creates a real, publicly visible aggregate device and checks that
+        // DeviceRepository notices *via its property listener* — refresh() is never called, so a
+        // changed count can only come from the notification path. This is the exact failure that
+        // made Bluetooth devices connected after launch invisible.
+        if watchDevices {
+            heading("Device hot-plug")
+            let repository = DeviceRepository()
+            let before = repository.devices.count
+            print("  devices at start: \(before)")
+
+            let testUID = "no.soundbender.hotplug-test"
+            var created: AudioHardwareAggregateDevice?
+            if let anchor = try? AudioHardwareSystem.shared.defaultOutputDevice,
+                let anchorUID = try? anchor.uid
+            {
+                created = try? AudioHardwareSystem.shared.makeAggregateDevice(description: [
+                    kAudioAggregateDeviceNameKey: "Soundbender Hot-Plug Test",
+                    kAudioAggregateDeviceUIDKey: testUID,
+                    kAudioAggregateDeviceIsPrivateKey: false,
+                    kAudioAggregateDeviceSubDeviceListKey: [[kAudioSubDeviceUIDKey: anchorUID]],
+                ])
+            }
+            print(created == nil ? "  could not create a test device" : "  created a test device")
+
+            // Spin the run loop so the listener's main-actor hop can actually land.
+            settle(seconds: 3)
+            let after = repository.devices.count
+            print("  devices after create: \(after)")
+            print("  test device present : \(repository.device(uid: testUID) != nil)")
+
+            if let created { try? AudioHardwareSystem.shared.destroyAggregateDevice(created) }
+            settle(seconds: 3)
+            print("  devices after removal: \(repository.devices.count)")
+
+            let sawAppear = after > before
+            let sawDisappear = repository.devices.count == before
+            print(
+                sawAppear && sawDisappear
+                    ? "  PASS — the device list follows hardware changes without polling"
+                    : "  FAIL — property-change notifications are not reaching DeviceRepository")
+            exit(sawAppear && sawDisappear ? 0 : 1)
         }
 
         let system = AudioHardwareSystem.shared
@@ -166,6 +211,15 @@ enum Probe {
 
         print("")
         exit(0)
+    }
+
+    /// Runs the main run loop for a while, so main-actor hops from CoreAudio's listener queue can
+    /// be delivered. A plain `Thread.sleep` would block them and make a working listener look broken.
+    private static func settle(seconds: TimeInterval) {
+        let deadline = Date().addingTimeInterval(seconds)
+        while Date() < deadline {
+            RunLoop.current.run(mode: .default, before: Date().addingTimeInterval(0.1))
+        }
     }
 
     private static func heading(_ title: String) {

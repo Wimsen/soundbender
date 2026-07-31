@@ -119,3 +119,26 @@ Several earlier "no mute" conclusions were measurement artefacts.
 including audio from helper processes such as `com.apple.WebKit.GPU` or
 `com.spotify.client.helper`, which appear as separate audio process objects — is not yet
 verified.
+
+## Trap: `delegates` on a shared audio object
+
+`AudioHardwareSystem.shared` is a singleton, and property-change listeners are registered by
+assigning `object.delegates`. Assigning **replaces** the array, so two observers on the shared
+instance silently cancel each other: whichever registers last wins.
+
+That produced a confusing symptom. `DeviceRepository` registered first and `ProcessRepository`
+second, so process notifications worked while device notifications never arrived — Bluetooth
+devices connected *after* launch never appeared in the UI, but devices present at launch did,
+which made the bug look like a Bluetooth-specific filtering problem.
+
+Fix: give each observer its own `AudioHardwareObject(id:)` wrapper. The wrapper is only a box
+around an `AudioObjectID`, so a private one per observer costs nothing and keeps the
+registrations independent. `AppModel` also re-reads the hardware on its existing tick as a
+safety net, guarding the assignment on equality so an unchanged list does not churn the UI.
+
+Regression check, which asserts the notification path rather than the outcome — it creates a real
+publicly visible aggregate device and never calls `refresh()`:
+
+```bash
+make probe ARGS="--watch-devices"
+```

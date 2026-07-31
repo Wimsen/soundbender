@@ -23,7 +23,6 @@ final class DeviceRepository {
     init() {
         refresh()
         observer = AudioObserver(
-            object: system,
             selectors: [
                 kAudioHardwarePropertyDevices,
                 kAudioHardwarePropertyDefaultOutputDevice,
@@ -38,10 +37,15 @@ final class DeviceRepository {
     func device(uid: String) -> AudioDevice? { devices.first { $0.uid == uid } }
 
     func refresh() {
-        devices = ((try? system.devices) ?? []).compactMap(Self.snapshot)
-        defaultOutputUID = try? system.defaultOutputDevice?.uid
-        defaultInputUID = try? system.defaultInputDevice?.uid
-        defaultSoundEffectsUID = try? system.defaultSoundEffectsDevice?.uid
+        let latest = ((try? system.devices) ?? []).compactMap(Self.snapshot)
+        if latest != devices { devices = latest }
+
+        let output = try? system.defaultOutputDevice?.uid
+        if output != defaultOutputUID { defaultOutputUID = output }
+        let input = try? system.defaultInputDevice?.uid
+        if input != defaultInputUID { defaultInputUID = input }
+        let effects = try? system.defaultSoundEffectsDevice?.uid
+        if effects != defaultSoundEffectsUID { defaultSoundEffectsUID = effects }
     }
 
     // MARK: - System defaults

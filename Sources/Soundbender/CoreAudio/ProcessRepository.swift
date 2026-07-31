@@ -24,7 +24,6 @@ final class ProcessRepository {
     init() {
         refresh()
         observer = AudioObserver(
-            object: system,
             selectors: [kAudioHardwarePropertyProcessObjectList]
         ) { [weak self] in
             self?.refresh()
@@ -47,8 +46,8 @@ final class ProcessRepository {
             names[owner.bundleID] = owner.name
         }
 
-        playingBundleIDs = playing
-        discoveredNames = names
+        if playing != playingBundleIDs { playingBundleIDs = playing }
+        if names != discoveredNames { discoveredNames = names }
     }
 
     // MARK: - Helper-process grouping

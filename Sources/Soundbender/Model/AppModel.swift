@@ -31,6 +31,8 @@ final class AppModel {
                 guard let self else { return }
                 self.permissionGranted = TapPermission.isAuthorized
                 self.conflictingApps = TapPermission.conflictingRunningApps()
+                self.devices.refresh()
+                self.processes.refresh()
                 self.engine.refreshStatuses()
                 self.reconcile()
             }

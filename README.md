@@ -124,6 +124,7 @@ The app doubles as its own CoreAudio diagnostic tool:
 make probe                                    # devices, defaults, playing apps, permission state
 make probe ARGS="--listen 5"                  # measure the room at 660 Hz
 make probe ARGS="--app com.apple.Music --dest <device-uid> --measure-mute --seconds 6"
+make probe ARGS="--watch-devices"        # assert device hot-plug notifications arrive
 ```
 
 The redirect probe reports frame counts and peak sample values, and `--measure-mute` uses the
